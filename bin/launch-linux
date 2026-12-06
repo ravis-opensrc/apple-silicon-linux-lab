@@ -1,6 +1,22 @@
 #!/bin/bash
 set -euo pipefail
-source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh"
+source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh" "$@"
+
+# Strip --profile before subcommands while leaving forwarded arguments intact.
+cleaned_args=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --ssh|--attach-gdb|--)
+      cleaned_args+=("$@")
+      break
+      ;;
+    --profile) shift 2 ;;
+    --profile=*) shift ;;
+    *) cleaned_args+=("$1"); shift ;;
+  esac
+done
+set -- ${cleaned_args[@]+"${cleaned_args[@]}"}
+
 if [[ ${1:-} == --ssh ]]; then
   shift
   [[ -f "$LAB_STATE/ssh/config" ]] || die 'Start a guest with launch-linux first.'
@@ -26,9 +42,9 @@ if [[ ${1:-} == --attach-gdb ]]; then
   fi
 fi
 if [[ ${1:-} == --help ]]; then
-  echo 'Usage: launch-linux [current|GIT_REF] [--smoke] [--gdb|--gdb-wait]'
-  echo '       launch-linux --ssh [SSH_COMMAND...]  # connect to the running guest'
-  echo '       launch-linux --attach-gdb [GIT_REF]  # attach aarch64-elf-gdb or lldb to gdbstub'
+  echo 'Usage: launch-linux [--profile NAME] [current|GIT_REF] [--smoke] [--gdb|--gdb-wait]'
+  echo '       launch-linux [--profile NAME] --ssh [SSH_COMMAND...]  # connect to the running guest'
+  echo '       launch-linux [--profile NAME] --attach-gdb [GIT_REF]  # attach debugger to gdbstub'
   echo 'Without a ref, boots the most recently successful build. --smoke boots, runs checks, powers off.'
   echo '  --gdb       Open QEMU gdbstub on 127.0.0.1:<gdb_port> with nokaslr.'
   echo '  --gdb-wait  Same as --gdb, but pause CPU at reset until debugger attaches.'
@@ -103,7 +119,7 @@ Host linux-lab
     HostKeyAlias linux-lab-$LAB_KEY
     StrictHostKeyChecking accept-new
 CONFIG
-echo "SSH from another terminal: launch-linux --ssh (127.0.0.1:$ssh_port)"
+echo "SSH from another terminal: launch-linux${LAB_PROFILE:+ --profile $LAB_PROFILE} --ssh (127.0.0.1:$ssh_port)"
 
 [[ -d "$LAB_BUILD_SOURCE/kernel" ]] || die 'Matching source snapshot is missing; rebuild this ref.'
 virtfs_args=(-virtfs "local,path=$LAB_BUILD_SOURCE,mount_tag=linuxsrc,security_model=none,readonly=on")

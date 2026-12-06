@@ -249,4 +249,32 @@ class WorkflowTests(unittest.TestCase):
         self.run_cli('launch-linux','--attach-gdb',expect=1)
 
 
+
+    def test_named_profile_resolution_and_isolation(self):
+        profiles_dir = self.base / "lab-copy"
+        shutil.copytree(ROOT / "scripts", profiles_dir / "scripts")
+        (profiles_dir / "profiles").mkdir()
+        (profiles_dir / "profiles" / "cxl.yaml").write_text(
+            f"source:\n  path: {self.base}\nvm:\n  ssh_port: 2223\n"
+        )
+        env = {k: v for k, v in self.env.items() if k not in ("LINUX_LAB_CONFIG", "LINUX_LAB_STATE", "LINUX_LAB_VOLUME")}
+        env["LINUX_LAB_PROFILE"] = "cxl"
+        out = subprocess.check_output(
+            [sys.executable, str(profiles_dir / "scripts/load-config.py"), str(profiles_dir)],
+            env=env, text=True,
+        )
+        self.assertIn("LAB_PROFILE=cxl", out)
+        import shlex; self.assertIn(f"LAB_STATE={shlex.quote(str(profiles_dir.resolve() / '.state-cxl'))}", out)
+        self.assertIn("LAB_VOLUME=linux-lab-cxl", out)
+        self.assertIn("LAB_SSH_PORT=2223", out)
+
+        env["LINUX_LAB_PROFILE"] = "../bad"
+        bad = subprocess.run(
+            [sys.executable, str(profiles_dir / "scripts/load-config.py"), str(profiles_dir)],
+            env=env, text=True, capture_output=True,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("Invalid profile name", bad.stderr)
+
+
 if __name__=='__main__':unittest.main()

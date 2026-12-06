@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Minimal zero-dependency YAML loader for apple-silicon-linux-lab.
 
-Parses two-level mappings and string lists from config.yaml using only the
-Python standard library (no PyYAML required on macOS) and emits shell-safe
-LAB_* variable assignments.
+Parses two-level mappings and string lists from config.yaml (or profiles/<name>.yaml)
+using only the Python standard library and emits shell-safe LAB_* variable assignments.
 """
 
-import os
 import json
+import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
+
+
+PROFILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def strip_comment(line: str) -> str:
@@ -90,14 +93,23 @@ def detect_ncpu() -> str:
 
 def main() -> None:
     lab_dir = pathlib.Path(sys.argv[1]).resolve()
+    profile = os.environ.get("LINUX_LAB_PROFILE", "").strip()
     cfg_candidates = []
     if os.environ.get("LINUX_LAB_CONFIG"):
         explicit = pathlib.Path(expand_path(os.environ["LINUX_LAB_CONFIG"]))
         if not explicit.is_file():
             raise SystemExit(f"Configuration file not found: {explicit}")
         cfg_candidates.append(explicit)
-    cfg_candidates.append(lab_dir / "config.yaml")
-    cfg_candidates.append(pathlib.Path.home() / ".config" / "linux-lab" / "config.yaml")
+    elif profile:
+        if not PROFILE_RE.fullmatch(profile):
+            raise SystemExit(f"Invalid profile name: {profile}")
+        prof_path = lab_dir / "profiles" / f"{profile}.yaml"
+        if not prof_path.is_file():
+            raise SystemExit(f"Profile configuration not found: {prof_path}")
+        cfg_candidates.append(prof_path)
+    else:
+        cfg_candidates.append(lab_dir / "config.yaml")
+        cfg_candidates.append(pathlib.Path.home() / ".config" / "linux-lab" / "config.yaml")
 
     cfg_path = next((p for p in cfg_candidates if p.is_file()), None)
     cfg = load_simple_yaml(cfg_path) if cfg_path else {}
@@ -122,9 +134,10 @@ def main() -> None:
     sparsebundle = expand_path(get_val("source", "sparsebundle", ""))
     mountpoint = expand_path(get_val("source", "mountpoint", ""))
 
+    default_state = str(lab_dir / (f".state-{profile}" if profile else ".state"))
     state_dir = expand_path(
         os.environ.get("LINUX_LAB_STATE") or get_val("state", "dir", "")
-    ) or str(lab_dir / ".state")
+    ) or default_state
 
     jobs = os.environ.get("LINUX_BUILD_JOBS") or get_val("build", "jobs", "0")
     if not str(jobs).isdigit() or int(jobs) <= 0:
@@ -136,7 +149,8 @@ def main() -> None:
     kbuild_host = os.environ.get("KBUILD_BUILD_HOST") or get_val("build", "kbuild_host", "apple-container")
 
     image = os.environ.get("LINUX_LAB_IMAGE") or get_val("container", "image", "local/linux-lab-builder:debian13-v1")
-    volume = os.environ.get("LINUX_LAB_VOLUME") or get_val("container", "volume", "linux-lab-work")
+    default_vol = f"linux-lab-{profile}" if profile else "linux-lab-work"
+    volume = os.environ.get("LINUX_LAB_VOLUME") or get_val("container", "volume", default_vol)
 
     fragments = get_list("kernel", "fragments", ["configs/base.config"])
     opt_kconfigs = get_list("kernel", "optional_kconfigs", [])
@@ -155,6 +169,7 @@ def main() -> None:
 
     exports = {
         "LAB_CONFIG_FILE": str(cfg_path) if cfg_path else "",
+        "LAB_PROFILE": profile,
         "LAB_SOURCE": source_path,
         "LAB_SPARSEBUNDLE": sparsebundle,
         "LAB_MOUNTPOINT": mountpoint,

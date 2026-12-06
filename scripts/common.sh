@@ -1,6 +1,28 @@
 #!/bin/bash
 export PATH="$PATH:/opt/homebrew/bin:/opt/homebrew/sbin"
 LAB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+# Pre-scan arguments for --profile before loading config; stop at subcommands
+# whose trailing arguments are forwarded (e.g. --ssh) or at --.
+_lab_prev=""
+for _lab_arg in "$@"; do
+  if [[ $_lab_prev == --profile ]]; then
+    export LINUX_LAB_PROFILE="$_lab_arg"
+    _lab_prev=""
+  elif [[ $_lab_arg == -- || $_lab_arg == --ssh || $_lab_arg == --qmp || $_lab_arg == --attach-gdb ]]; then
+    break
+  elif [[ $_lab_arg == --profile ]]; then
+    _lab_prev="--profile"
+  elif [[ $_lab_arg == --profile=* ]]; then
+    export LINUX_LAB_PROFILE="${_lab_arg#--profile=}"
+  fi
+done
+if [[ $_lab_prev == --profile ]]; then
+  echo "Missing value for --profile" >&2
+  exit 1
+fi
+unset _lab_prev _lab_arg
+
 LAB_SETTINGS=$(python3 "$LAB_DIR/scripts/load-config.py" "$LAB_DIR") || return 1
 eval "$LAB_SETTINGS"
 unset LAB_SETTINGS

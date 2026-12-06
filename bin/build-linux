@@ -1,16 +1,18 @@
 #!/bin/bash
 set -euo pipefail
-source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh"
-if [[ ${1:-} == --help ]]; then
-  echo 'Usage: build-linux [current|GIT_REF] [--debug|--gdb]'
-  exit
-fi
+source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh" "$@"
 ref= debug_cfg=${LINUX_DEBUG_CONFIG:-0}
-for arg in "$@"; do
-  case "$arg" in
-    --debug|--gdb) debug_cfg=1 ;;
-    --*) die "Unknown option: $arg" ;;
-    *) [[ -z $ref ]] || die 'Only one Git ref may be supplied.'; ref=$arg ;;
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --help)
+      echo 'Usage: build-linux [--profile NAME] [current|GIT_REF] [--debug|--gdb]'
+      exit
+      ;;
+    --profile) shift 2 ;;
+    --profile=*) shift ;;
+    --debug|--gdb) debug_cfg=1; shift ;;
+    --*) die "Unknown option: $1" ;;
+    *) [[ -z $ref ]] || die 'Only one Git ref may be supplied.'; ref=$1; shift ;;
   esac
 done
 ref=${ref:-current}
@@ -51,4 +53,8 @@ tar -xf "$LAB_ARTIFACTS/source.tar" -C "$LAB_BUILD_SOURCE"
 rm "$LAB_ARTIFACTS/source.tar"
 python3 "$LAB_DIR/scripts/lab-state.py" publish "$LAB_STATE" "$LAB_ARTIFACTS" "$LAB_KEY" "$LAB_COMMIT" "$LAB_BUILD_SOURCE" "$debug_cfg"
 echo "Artifacts: $LAB_ARTIFACTS"
-echo "Launch: launch-linux $ref"
+if [[ -n "${LAB_PROFILE:-}" ]]; then
+  echo "Launch: launch-linux --profile $LAB_PROFILE $ref"
+else
+  echo "Launch: launch-linux $ref"
+fi

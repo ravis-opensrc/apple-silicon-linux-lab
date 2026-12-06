@@ -1,6 +1,17 @@
 #!/bin/bash
 set -euo pipefail
-source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh"
+source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh" "$@"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --help)
+      echo 'Usage: setup-linux-lab [--profile NAME]'
+      exit
+      ;;
+    --profile) shift 2 ;;
+    --profile=*) shift ;;
+    *) die "Unknown option: $1" ;;
+  esac
+done
 require_tool container
 acquire_lock "$LAB_STATE/build.lock" "A setup or build already holds the work volume"
 install_lifecycle "$LAB_STATE/build.lock"
@@ -28,4 +39,4 @@ if [[ ! -f "$LAB_STATE/$LAB_ROOTFS_NAME" ]]; then
     --mount "type=bind,source=$LAB_DIR,target=/lab,readonly" \
     -v "$LAB_STATE:/artifacts" "$LAB_IMAGE" /lab/scripts/prepare-rootfs.sh "$LAB_ROOTFS_NAME"
 fi
-echo "Ready. Run build-linux, then launch-linux."
+echo "Ready (${LAB_PROFILE:-default}). Run build-linux, then launch-linux."
