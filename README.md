@@ -16,9 +16,16 @@ writes build artifacts into the checkout.
 - **Instant QEMU `virt` boot with HVF**: Boots Alpine arm64 in seconds with
   per-build `qcow2` overlays, auto-run KUnit, `cgroup2`, `debugfs`, `tracefs`,
   read-only matching build source at `/mnt/src`, and passwordless SSH.
-- **Modular Kconfig fragments**: Base minimal `arm64` QEMU config
-  (`configs/base.config`) plus optional subsystem fragments (e.g.,
-  `configs/damon.config`) and debug overlay (`configs/debug.config`).
+- **Named profiles & multi-arch (`arm64` + `x86_64`)**: Run isolated profiles
+  via `--profile NAME` (`profiles/<name>.yaml`, `.state-<name>`,
+  `linux-lab-<name>`), including `x86_64` cross-builds (`bzImage`, modules
+  mounted at `/lib/modules` over `9p`, cross-arch Alpine rootfs, and `q35,cxl=on`).
+- **Custom QEMU & QMP control**: Override QEMU via `--qemu-bin` / `--qemu-prefix`
+  and `--qemu-arg`, and send QMP commands with `launch-linux --qmp`.
+- **Modular Kconfig fragments**: Base minimal `arm64` (`configs/base.config`)
+  and `x86_64` (`configs/base-x86_64.config`) configs plus subsystem fragments
+  (`configs/damon.config`, `configs/cxl.config`) and debug overlay
+  (`configs/debug.config`).
 - **On-demand Lockdep & GDB/LLDB step debugging**: `build-linux --debug`
   enables Lockdep, `DEBUG_ATOMIC_SLEEP`, DWARF symbols, and exports `vmlinux`;
   `launch-linux --gdb` / `--gdb-wait` + `launch-linux --attach-gdb` attach
@@ -71,6 +78,14 @@ launch-linux --ssh
 
 # Automated boot + KUnit + smoke check (exits non-zero on failure)
 launch-linux --smoke
+
+# Use a named profile (loads profiles/cxl.yaml with isolated state & volume)
+setup-linux-lab --profile cxl
+build-linux --profile cxl
+launch-linux --profile cxl --qemu-prefix /path/to/qemu-install
+
+# Send a QMP command to the running guest
+launch-linux --profile cxl --qmp query-status
 ```
 
 Inside the guest, `/mnt/src` contains the exact source snapshot used by that
@@ -117,8 +132,11 @@ See [`config.yaml.example`](config.yaml.example) for all available options:
 - `kernel.optional_kconfigs`: Symbols automatically enabled if defined in the
   target tree's `Kconfig` files.
 - `kernel.required_kconfigs`: Symbols verified to be `=y` after resolution.
-- `vm.*`: vCPUs, memory, accelerator (`hvf` / `tcg`), SSH/GDB ports, and
-  `--smoke` check paths.
+- `build.*`: `arch` (`arm64` / `x86_64`), `jobs`, `memory`, `modules`, and
+  `extra_module_dirs`.
+- `vm.*`: vCPUs, memory, accelerator (`hvf` / `tcg`), `machine`, `qemu_bin` /
+  `qemu_prefix`, `extra_qemu_args`, SSH/GDB ports, `qmp_socket`, `rootfs_arch` /
+  `rootfs_packages`, and `--smoke` check paths.
 
 Precedence: **CLI flags** > **Environment variables** (`LINUX_SOURCE`,
 `LINUX_BUILD_JOBS`, `LINUX_VM_CPUS`, `LINUX_VM_MEMORY`, `LINUX_QEMU_ACCEL`,

@@ -19,16 +19,22 @@ state:
   dir: ""
 
 container:
-  image: local/linux-lab-builder:debian13-v1
+  image: local/linux-lab-builder:debian13-v2
   volume: linux-lab-work
 
 build:
+  # Target architecture: arm64 (default) or x86_64
+  arch: arm64
   # Parallel make jobs (0 = auto-detect via sysctl -n hw.ncpu)
   jobs: 0
   memory: 8G
   localversion: -linux-lab
   kbuild_user: ""
   kbuild_host: apple-container
+  # Build kernel modules and export /lib/modules over 9p
+  modules: false
+  # Optional extra out-of-tree/test module directories (e.g. tools/testing/cxl)
+  extra_module_dirs: []
 
 kernel:
   # Kconfig fragments merged in order (paths relative to repo root, or absolute)
@@ -36,6 +42,7 @@ kernel:
     - configs/base.config
     # Uncomment for MM / DAMON development:
     # - configs/damon.config
+    # For x86_64 CXL guests, use configs/base-x86_64.config + configs/cxl.config
 
   # Optional Kconfig symbols enabled automatically if defined by the target tree
   optional_kconfigs: []
@@ -55,9 +62,19 @@ vm:
   cpus: 4
   memory: 4G
   accel: hvf
+  # Default: virt,gic-version=3 (arm64) or q35,cxl=on (x86_64)
+  machine: virt,gic-version=3
+  # Optional custom QEMU binary or install prefix
+  qemu_bin: ""
+  qemu_prefix: ""
+  extra_qemu_args: []
   ssh_port: 2222
   gdb_port: 1234
+  # Optional Unix QMP socket path (default: <state>/qmp.sock)
+  qmp_socket: ""
+  rootfs_arch: aarch64
   rootfs_name: alpine-3.24.4-lab-v6.raw
+  rootfs_packages: []
   extra_kernel_args: ""
   # Optional paths checked inside the guest during --smoke
   smoke_check_paths: []
