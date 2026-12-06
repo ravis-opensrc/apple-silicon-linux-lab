@@ -277,4 +277,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Invalid profile name", bad.stderr)
 
 
+
+    def test_x86_64_profile_config_resolution(self):
+        prof_cfg = self.base / "cxl-test.yaml"
+        prof_cfg.write_text(
+            "build:\n  arch: x86_64\n  modules: true\n"
+            "vm:\n  ssh_port: 2223\n"
+        )
+        env = self.env.copy()
+        env["LINUX_LAB_CONFIG"] = str(prof_cfg)
+        out = subprocess.check_output(
+            [sys.executable, str(ROOT / "scripts/load-config.py"), str(ROOT)],
+            env=env, text=True,
+        )
+        self.assertIn("LAB_ARCH=x86_64", out)
+        self.assertIn("LAB_BUILD_MODULES=1", out)
+        self.assertIn("LAB_VM_ACCEL=tcg", out)
+        self.assertIn("LAB_VM_MACHINE=q35,cxl=on", out)
+        self.assertIn("LAB_SSH_PORT=2223", out)
+
+
 if __name__=='__main__':unittest.main()

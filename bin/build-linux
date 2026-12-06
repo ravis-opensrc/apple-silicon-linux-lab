@@ -35,7 +35,7 @@ else
   git -C "$LAB_SOURCE" status --porcelain > "$LAB_ARTIFACTS/source-status"
 fi
 printf '%s\n' "$LAB_COMMIT" > "$LAB_ARTIFACTS/commit"
-echo "Building $ref ($LAB_COMMIT), arm64, $LAB_JOBS jobs (debug=$debug_cfg)"
+echo "Building $ref ($LAB_COMMIT), $LAB_ARCH, $LAB_JOBS jobs (debug=$debug_cfg, modules=$LAB_BUILD_MODULES)"
 name="linux-lab-build-$$"
 run_owned python3 "$LAB_DIR/scripts/run-command.py" --log "$LAB_ARTIFACTS/build.log" --container-name "$name" -- \
   container run --rm --name "$name" --cpus "$LAB_JOBS" --memory "$LAB_MEMORY" --entrypoint /bin/bash \
@@ -46,9 +46,8 @@ run_owned python3 "$LAB_DIR/scripts/run-command.py" --log "$LAB_ARTIFACTS/build.
   -c 'cp /lab/scripts/container-build.sh /tmp/linux-lab-build.sh; exec /bin/bash /tmp/linux-lab-build.sh "$@"' \
   linux-lab-build "$LAB_KEY" "$LAB_MODE" "$LAB_JOBS" "$debug_cfg" \
   "$LAB_LOCALVERSION" "$LAB_KBUILD_USER" "$LAB_KBUILD_HOST" \
-  "$LAB_OPTIONAL_KCONFIGS" "$LAB_REQUIRED_KCONFIGS"
-# The source checkout is already on a case-sensitive filesystem. Keep snapshots
-# beside it so case-distinct Linux headers survive export to macOS.
+  "$LAB_OPTIONAL_KCONFIGS" "$LAB_REQUIRED_KCONFIGS" \
+  "$LAB_ARCH" "$LAB_BUILD_MODULES" "$LAB_EXTRA_MODULE_DIRS"
 tar -xf "$LAB_ARTIFACTS/source.tar" -C "$LAB_BUILD_SOURCE"
 rm "$LAB_ARTIFACTS/source.tar"
 python3 "$LAB_DIR/scripts/lab-state.py" publish "$LAB_STATE" "$LAB_ARTIFACTS" "$LAB_KEY" "$LAB_COMMIT" "$LAB_BUILD_SOURCE" "$debug_cfg"

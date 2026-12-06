@@ -37,6 +37,7 @@ if [[ ! -f "$LAB_STATE/$LAB_ROOTFS_NAME" ]]; then
   run_owned python3 "$LAB_DIR/scripts/run-command.py" --container-name "$rootfs_container" -- container run --rm --name "$rootfs_container" --cpus 2 --memory 2G --entrypoint /bin/bash \
     -v "$LAB_VOLUME:/work" \
     --mount "type=bind,source=$LAB_DIR,target=/lab,readonly" \
-    -v "$LAB_STATE:/artifacts" "$LAB_IMAGE" /lab/scripts/prepare-rootfs.sh "$LAB_ROOTFS_NAME"
+    -v "$LAB_STATE:/artifacts" "$LAB_IMAGE" /lab/scripts/prepare-rootfs.sh \
+    "$LAB_ROOTFS_NAME" "$LAB_ROOTFS_ARCH" "$LAB_ROOTFS_PACKAGES"
 fi
-echo "Ready (${LAB_PROFILE:-default}). Run build-linux, then launch-linux."
+echo "Ready (${LAB_PROFILE:-default}: arch=$LAB_ARCH, rootfs=$LAB_ROOTFS_NAME). Run build-linux, then launch-linux."
