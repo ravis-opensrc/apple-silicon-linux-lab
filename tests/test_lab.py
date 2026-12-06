@@ -282,7 +282,7 @@ class WorkflowTests(unittest.TestCase):
         prof_cfg = self.base / "cxl-test.yaml"
         prof_cfg.write_text(
             "build:\n  arch: x86_64\n  modules: true\n"
-            "vm:\n  ssh_port: 2223\n"
+            "vm:\n  qemu_prefix: /tmp/custom-qemu\n  ssh_port: 2223\n"
         )
         env = self.env.copy()
         env["LINUX_LAB_CONFIG"] = str(prof_cfg)
@@ -294,7 +294,51 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("LAB_BUILD_MODULES=1", out)
         self.assertIn("LAB_VM_ACCEL=tcg", out)
         self.assertIn("LAB_VM_MACHINE=q35,cxl=on", out)
+        self.assertIn("LAB_QEMU_PREFIX=/tmp/custom-qemu", out)
         self.assertIn("LAB_SSH_PORT=2223", out)
+
+
+
+    def test_custom_qemu_bin_prefix_and_qmp_socket(self):
+        import socket as pysocket, threading
+        self.build()
+        custom_prefix = self.base / "custom-qemu"
+        custom_bin_dir = custom_prefix / "bin"
+        custom_bin_dir.mkdir(parents=True)
+        custom_bin = custom_bin_dir / "qemu-system-aarch64"
+        shutil.copy2(self.tools / "qemu-system-aarch64", custom_bin)
+        custom_bin.chmod(0o755)
+        self.run_cli("launch-linux", "--smoke", "--qemu-prefix", str(custom_prefix))
+        logged = Path(self.env["MOCK_LOG"]).read_text()
+        self.assertIn("-qmp", logged)
+        self.assertIn(str(self.state / "qmp.sock"), logged)
+
+        qmp_sock = self.state / "qmp.sock"
+        qmp_sock.unlink(missing_ok=True)
+        received = []
+        srv = pysocket.socket(pysocket.AF_UNIX, pysocket.SOCK_STREAM)
+        srv.bind(str(qmp_sock))
+        srv.listen(1)
+        def serve():
+            conn, _ = srv.accept()
+            with conn:
+                conn.sendall(b'{"QMP":{"version":{"qemu":{"major":10}},"capabilities":[]}}\n')
+                rfile = conn.makefile("rb")
+                c1 = json.loads(rfile.readline().decode())
+                received.append(c1)
+                conn.sendall(b'{"return":{}}\n')
+                c2 = json.loads(rfile.readline().decode())
+                received.append(c2)
+                conn.sendall(b'{"event":"MOCK_EVENT"}\n')
+                conn.sendall(b'{"return":{"status":"running"}}\n')
+            srv.close()
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        res = self.run_cli("launch-linux", "--qmp", "query-status")
+        t.join(timeout=5)
+        self.assertEqual(json.loads(res.stdout), {"return": {"status": "running"}})
+        self.assertEqual(received[0]["execute"], "qmp_capabilities")
+        self.assertEqual(received[1]["execute"], "query-status")
 
 
 if __name__=='__main__':unittest.main()

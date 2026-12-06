@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--manifest')
     parser.add_argument('--gdb-port', type=int, default=0)
     parser.add_argument('--ssh-port', type=int, default=0)
+    parser.add_argument('--qmp-socket', default='')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
@@ -52,7 +53,7 @@ def main():
     record = Path(args.guest_state) if args.guest_state else None
     if record:
         data = json.loads(Path(args.manifest).read_text())
-        data.update(pid=process.pid, gdb_port=args.gdb_port, ssh_port=args.ssh_port)
+        data.update(pid=process.pid, gdb_port=args.gdb_port, ssh_port=args.ssh_port, qmp_socket=args.qmp_socket)
         temporary = record.with_name('guest.json.new')
         temporary.write_text(json.dumps(data, indent=2) + '\n')
         os.replace(temporary, record)
@@ -83,6 +84,11 @@ def main():
             current = json.loads(record.read_text())
             if current.get('pid') == process.pid:
                 record.unlink()
+                if args.qmp_socket:
+                    try:
+                        Path(args.qmp_socket).unlink(missing_ok=True)
+                    except OSError:
+                        pass
     return 128 + received if received else (status if status >= 0 else 128 - status)
 
 

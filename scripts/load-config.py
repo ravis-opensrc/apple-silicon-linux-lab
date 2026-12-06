@@ -176,6 +176,9 @@ def main() -> None:
     vm_accel = os.environ.get("LINUX_QEMU_ACCEL") or get_val("vm", "accel", default_accel)
     default_machine = "q35,cxl=on" if arch == "x86_64" else "virt,gic-version=3"
     vm_machine = os.environ.get("LINUX_QEMU_MACHINE") or get_val("vm", "machine", default_machine)
+    qemu_bin = expand_path(os.environ.get("LINUX_QEMU_BIN") or get_val("vm", "qemu_bin", ""))
+    qemu_prefix = expand_path(os.environ.get("LINUX_QEMU_PREFIX") or get_val("vm", "qemu_prefix", ""))
+    extra_qemu_args = get_list("vm", "extra_qemu_args", [])
     ssh_port = os.environ.get("LINUX_SSH_PORT") or get_val("vm", "ssh_port", "2222")
     gdb_port = os.environ.get("LINUX_GDB_PORT") or get_val("vm", "gdb_port", "1234")
     default_rootfs_arch = "x86_64" if arch == "x86_64" else "aarch64"
@@ -183,6 +186,7 @@ def main() -> None:
     default_rootfs_name = f"alpine-3.24.4-lab-{rootfs_arch}.raw" if arch == "x86_64" else "alpine-3.24.4-lab-v6.raw"
     rootfs_name = os.environ.get("LINUX_ROOTFS_NAME") or get_val("vm", "rootfs_name", default_rootfs_name)
     rootfs_packages = get_list("vm", "rootfs_packages", [])
+    qmp_socket = expand_path(os.environ.get("LINUX_QMP_SOCKET") or get_val("vm", "qmp_socket", "")) or str(pathlib.Path(state_dir) / "qmp.sock")
     extra_args = os.environ.get("LINUX_KERNEL_ARGS") or get_val("vm", "extra_kernel_args", "")
     smoke_paths = get_list("vm", "smoke_check_paths", [])
     smoke_kunit = get_val("vm", "smoke_kunit_pattern", "# Subtest:")
@@ -213,11 +217,15 @@ def main() -> None:
         "LAB_VM_MEMORY": vm_memory,
         "LAB_VM_ACCEL": vm_accel,
         "LAB_VM_MACHINE": vm_machine,
+        "LAB_QEMU_BIN": qemu_bin,
+        "LAB_QEMU_PREFIX": qemu_prefix,
+        "LAB_EXTRA_QEMU_ARGS_JSON": json.dumps(extra_qemu_args),
         "LAB_SSH_PORT": str(ssh_port),
         "LAB_GDB_PORT": str(gdb_port),
         "LAB_ROOTFS_ARCH": rootfs_arch,
         "LAB_ROOTFS_NAME": rootfs_name,
         "LAB_ROOTFS_PACKAGES": " ".join(rootfs_packages),
+        "LAB_QMP_SOCKET": qmp_socket,
         "LAB_EXTRA_KERNEL_ARGS": extra_args,
         "LAB_SMOKE_CHECK_PATHS": ",".join(smoke_paths),
         "LAB_SMOKE_KUNIT_PATTERN": smoke_kunit,

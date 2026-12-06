@@ -6,7 +6,7 @@ source "$(cd "$(dirname "$0")/.." && pwd)/scripts/common.sh" "$@"
 cleaned_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --ssh|--attach-gdb|--)
+    --ssh|--qmp|--attach-gdb|--)
       cleaned_args+=("$@")
       break
       ;;
@@ -22,6 +22,25 @@ if [[ ${1:-} == --ssh ]]; then
   [[ -f "$LAB_STATE/ssh/config" ]] || die 'Start a guest with launch-linux first.'
   exec ssh -F "$LAB_STATE/ssh/config" linux-lab "$@"
 fi
+if [[ ${1:-} == --qmp ]]; then
+  shift
+  [[ $# -ge 1 ]] || die 'Usage: launch-linux [--profile NAME] --qmp <COMMAND_OR_JSON> [--qmp-args JSON] [--qmp-timeout SEC]'
+  qmp_cmd=$1; shift
+  qmp_args=""
+  qmp_timeout="15"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --qmp-args) shift; [[ $# -ge 1 ]] || die 'Missing value for --qmp-args'; qmp_args=$1; shift ;;
+      --qmp-args=*) qmp_args="${1#--qmp-args=}"; shift ;;
+      --qmp-timeout) shift; [[ $# -ge 1 ]] || die 'Missing value for --qmp-timeout'; qmp_timeout=$1; shift ;;
+      --qmp-timeout=*) qmp_timeout="${1#--qmp-timeout=}"; shift ;;
+      *) die "Unknown --qmp option: $1" ;;
+    esac
+  done
+  [[ -S "$LAB_QMP_SOCKET" ]] || die "QMP socket not found at $LAB_QMP_SOCKET; start the guest first."
+  exec python3 "$LAB_DIR/scripts/qmp-send.py" "$LAB_QMP_SOCKET" "$qmp_cmd" --args "$qmp_args" --timeout "$qmp_timeout"
+fi
+
 if [[ ${1:-} == --attach-gdb ]]; then
   shift
   expected_key=""
@@ -44,33 +63,56 @@ if [[ ${1:-} == --attach-gdb ]]; then
 fi
 if [[ ${1:-} == --help ]]; then
   echo 'Usage: launch-linux [--profile NAME] [current|GIT_REF] [--smoke] [--gdb|--gdb-wait]'
-  echo '       launch-linux [--profile NAME] --ssh [SSH_COMMAND...]  # connect to the running guest'
-  echo '       launch-linux [--profile NAME] --attach-gdb [GIT_REF]  # attach debugger to gdbstub'
+  echo '                    [--qemu-bin PATH | --qemu-prefix DIR] [--qemu-arg ARG]...'
+  echo '       launch-linux [--profile NAME] --ssh [SSH_COMMAND...]'
+  echo '       launch-linux [--profile NAME] --qmp <CMD_OR_JSON> [--qmp-args JSON]'
+  echo '       launch-linux [--profile NAME] --attach-gdb [GIT_REF]'
   echo 'Without a ref, boots the most recently successful build. --smoke boots, runs checks, powers off.'
-  echo '  --gdb       Open QEMU gdbstub on 127.0.0.1:<gdb_port> with nokaslr.'
-  echo '  --gdb-wait  Same as --gdb, but pause CPU at reset until debugger attaches.'
   exit
 fi
 ref= smoke=0 gdb=0 gdb_wait=0
-for arg in "$@"; do
-  case "$arg" in
-    --smoke) smoke=1 ;;
-    --gdb) gdb=1 ;;
-    --gdb-wait) gdb=1; gdb_wait=1 ;;
-    --*) die "Unknown option: $arg" ;;
-    *) [[ -z $ref ]] || die 'Only one Git ref may be supplied.'; ref=$arg ;;
+qemu_bin_override="$LAB_QEMU_BIN"
+qemu_prefix_override="$LAB_QEMU_PREFIX"
+cli_qemu_args=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --smoke) smoke=1; shift ;;
+    --gdb) gdb=1; shift ;;
+    --gdb-wait) gdb=1; gdb_wait=1; shift ;;
+    --qemu-bin) shift; [[ $# -ge 1 ]] || die 'Missing value for --qemu-bin'; qemu_bin_override=$1; shift ;;
+    --qemu-bin=*) qemu_bin_override="${1#--qemu-bin=}"; shift ;;
+    --qemu-prefix) shift; [[ $# -ge 1 ]] || die 'Missing value for --qemu-prefix'; qemu_prefix_override=$1; shift ;;
+    --qemu-prefix=*) qemu_prefix_override="${1#--qemu-prefix=}"; shift ;;
+    --qemu-arg) shift; [[ $# -ge 1 ]] || die 'Missing value for --qemu-arg'; cli_qemu_args+=("$1"); shift ;;
+    --qemu-arg=*) cli_qemu_args+=("${1#--qemu-arg=}"); shift ;;
+    --*) die "Unknown option: $1" ;;
+    *) [[ -z $ref ]] || die 'Only one Git ref may be supplied.'; ref=$1; shift ;;
   esac
 done
+
 if [[ $LAB_ARCH == x86_64 ]]; then
-  qemu_bin="qemu-system-x86_64"
+  qemu_default_bin="qemu-system-x86_64"
   kernel_file="bzImage"
   console_tty="ttyS0"
 else
-  qemu_bin="qemu-system-aarch64"
+  qemu_default_bin="qemu-system-aarch64"
   kernel_file="Image"
   console_tty="ttyAMA0"
 fi
-require_tool "$qemu_bin"
+
+if [[ -n "$qemu_bin_override" ]]; then
+  qemu_bin="$qemu_bin_override"
+elif [[ -n "$qemu_prefix_override" ]]; then
+  qemu_bin="$qemu_prefix_override/bin/$qemu_default_bin"
+else
+  qemu_bin="$qemu_default_bin"
+fi
+
+if [[ "$qemu_bin" == */* ]]; then
+  [[ -x "$qemu_bin" ]] || die "Custom QEMU binary is not executable: $qemu_bin"
+else
+  require_tool "$qemu_bin"
+fi
 require_tool qemu-img
 if [[ -n $ref ]]; then
   resolve_build "$ref"
@@ -82,6 +124,7 @@ fi
 [[ -s "$LAB_STATE/$LAB_ROOTFS_NAME" ]] || die 'Run setup-linux-lab first.'
 acquire_lock "$LAB_STATE/guest.lock" "Guest already running"
 install_lifecycle "$LAB_STATE/guest.lock"
+rm -f "$LAB_QMP_SOCKET"
 
 rootfs_base="${LAB_ROOTFS_NAME%.raw}"
 disk="$LAB_STATE/builds/$LAB_KEY/${rootfs_base}.qcow2"
@@ -130,6 +173,7 @@ Host linux-lab
     StrictHostKeyChecking accept-new
 CONFIG
 echo "QEMU binary: $qemu_bin (arch=$LAB_ARCH, machine=$LAB_VM_MACHINE, accel=$accel)"
+echo "QMP socket: $LAB_QMP_SOCKET"
 echo "SSH from another terminal: launch-linux${LAB_PROFILE:+ --profile $LAB_PROFILE} --ssh (127.0.0.1:$ssh_port)"
 
 [[ -d "$LAB_BUILD_SOURCE/kernel" ]] || die 'Matching source snapshot is missing; rebuild this ref.'
@@ -137,6 +181,11 @@ virtfs_args=(-virtfs "local,path=$LAB_BUILD_SOURCE,mount_tag=linuxsrc,security_m
 if [[ -d "$LAB_ARTIFACTS/modules_root/lib/modules" ]]; then
   virtfs_args+=(-virtfs "local,path=$LAB_ARTIFACTS/modules_root/lib/modules,mount_tag=linuxmods,security_model=none,readonly=on")
 fi
+cfg_qemu_args=()
+while IFS= read -r _qarg; do
+  [[ -z "$_qarg" ]] || cfg_qemu_args+=("$_qarg")
+done < <(python3 -c 'import json,sys; [print(x) for x in json.loads(sys.argv[1])]' "$LAB_EXTRA_QEMU_ARGS_JSON")
+
 timeout_args=()
 if [[ $smoke == 1 ]]; then
   case "$LAB_SMOKE_TIMEOUT" in ''|*[!0-9]*) die 'smoke_timeout must be a positive integer.' ;; esac
@@ -147,17 +196,21 @@ fi
 run_owned python3 "$LAB_DIR/scripts/run-command.py" \
   --guest-state "$LAB_STATE/guest.json" --manifest "$LAB_ARTIFACTS/manifest.json" \
   --gdb-port "$([[ $gdb == 1 ]] && echo "$LAB_GDB_PORT" || echo 0)" --ssh-port "$ssh_port" \
+  --qmp-socket "$LAB_QMP_SOCKET" \
   ${timeout_args[@]+"${timeout_args[@]}"} -- \
 "$qemu_bin" -machine "$LAB_VM_MACHINE" -accel "$accel" -cpu "$cpu" \
   -smp "$LAB_VM_CPUS" -m "$LAB_VM_MEMORY" \
   -kernel "$LAB_ARTIFACTS/$kernel_file" -append "$cmdline ${LAB_EXTRA_KERNEL_ARGS:-}" \
   -drive "file=$disk,if=virtio,format=qcow2" \
+  -qmp "unix:$LAB_QMP_SOCKET,server=on,wait=off" \
   ${virtfs_args[@]+"${virtfs_args[@]}"} \
   ${gdb_args[@]+"${gdb_args[@]}"} \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22" -device virtio-net-pci,netdev=net0 \
   -device virtio-rng-pci -display none -no-reboot \
   -chardev "stdio,id=console,mux=on,signal=off,logfile=$LAB_ARTIFACTS/boot.log" \
-  -serial chardev:console -object monitor-hmp,id=monitor,chardev=console
+  -serial chardev:console -object monitor-hmp,id=monitor,chardev=console \
+  ${cfg_qemu_args[@]+"${cfg_qemu_args[@]}"} \
+  ${cli_qemu_args[@]+"${cli_qemu_args[@]}"}
 
 if [[ $smoke == 1 ]]; then
   grep -q 'LINUX_LAB_SMOKE_STATUS=0' "$LAB_ARTIFACTS/boot.log" || die 'Guest smoke check failed; see boot.log.'
